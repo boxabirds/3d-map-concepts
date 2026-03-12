@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Map Types Tutorial</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a12;
+    color: #e0e0e8;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+  }
+
+  #canvas-container {
+    position: absolute;
+    inset: 0;
+  }
+
+  #ui-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  header {
+    text-align: center;
+    padding: 20px 20px 0;
+  }
+
+  header h1 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #c8c8d8;
+  }
+
+  #controls {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    padding: 16px 20px;
+    flex-wrap: wrap;
+    pointer-events: auto;
+  }
+
+  .map-btn {
+    padding: 10px 20px;
+    border: 1px solid #333;
+    border-radius: 8px;
+    background: rgba(20, 20, 35, 0.85);
+    color: #aaa;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+    backdrop-filter: blur(8px);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .map-btn:hover {
+    border-color: #555;
+    color: #ddd;
+    background: rgba(30, 30, 50, 0.9);
+  }
+
+  .map-btn.active {
+    border-color: var(--accent);
+    color: #fff;
+    background: rgba(30, 30, 50, 0.95);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  .map-btn[data-map="texture"]   { --accent: #4a9eff; }
+  .map-btn[data-map="bump"]      { --accent: #ff6b4a; }
+  .map-btn[data-map="normal"]    { --accent: #4aff8b; }
+  .map-btn[data-map="displacement"] { --accent: #c74aff; }
+
+  #info-panel {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 640px;
+    width: calc(100% - 48px);
+    pointer-events: auto;
+    z-index: 10;
+  }
+
+  .info-card {
+    background: rgba(14, 14, 24, 0.92);
+    backdrop-filter: blur(12px);
+    border: 1px solid #222;
+    border-radius: 12px;
+    padding: 20px 24px;
+    display: none;
+  }
+
+  .info-card.visible { display: block; }
+
+  .info-card h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin-bottom: 8px;
+    color: var(--accent);
+  }
+
+  .info-card p {
+    font-size: 0.85rem;
+    line-height: 1.6;
+    color: #b0b0c0;
+  }
+
+  .info-card .detail {
+    margin-top: 10px;
+    font-size: 0.78rem;
+    color: #888;
+    border-top: 1px solid #1a1a2a;
+    padding-top: 10px;
+  }
+
+  .info-card code {
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 0.8rem;
+  }
+
+  #hint {
+    position: absolute;
+    bottom: 8px;
+    right: 16px;
+    font-size: 0.7rem;
+    color: #444;
+    z-index: 10;
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div id="ui-overlay">
+  <header>
+    <h1>Texture Map Types — Interactive Comparison</h1>
+  </header>
+
+  <div id="controls">
+    <button class="map-btn active" data-map="texture">Texture Map</button>
+    <button class="map-btn" data-map="bump">Bump Map</button>
+    <button class="map-btn" data-map="normal">Normal Map</button>
+    <button class="map-btn" data-map="displacement">Displacement Map</button>
+  </div>
+</div>
+
+<div id="info-panel">
+  <div class="info-card visible" data-info="texture" style="--accent: #4a9eff;">
+    <h2>Texture Map (Diffuse / Albedo)</h2>
+    <p>The most basic map type. Defines the <strong>surface color</strong> of a mesh — what you'd see if you printed on paper and wrapped it around the object. It contains no depth or lighting information; it's purely color data.</p>
+    <div class="detail">
+      Three.js: <code>material.map = texture</code> — Feeds into the diffuse/albedo channel of <code>MeshStandardMaterial</code>. Every texel maps 1:1 to a surface color via UV coordinates. Geometry stays perfectly smooth.
+    </div>
+  </div>
+
+  <div class="info-card" data-info="bump" style="--accent: #ff6b4a;">
+    <h2>Bump Map</h2>
+    <p>A <strong>grayscale heightfield</strong> that fakes surface detail by perturbing normals at render time. White = raised, black = recessed. The geometry is <em>not modified</em> — it's a lighting trick. Silhouette edges stay perfectly smooth, which reveals the illusion at grazing angles.</p>
+    <div class="detail">
+      Three.js: <code>material.bumpMap = texture</code>, <code>material.bumpScale = N</code> — The shader computes dFdx/dFdy of the heightfield to offset normals per-fragment. Cheap to render, but produces less accurate results than normal maps (only height, no direction).
+    </div>
+  </div>
+
+  <div class="info-card" data-info="normal" style="--accent: #4aff8b;">
+    <h2>Normal Map</h2>
+    <p>Stores <strong>per-texel surface direction</strong> as RGB values (R=X, G=Y, B=Z). Unlike bump maps, normals can point in <em>any</em> direction, enabling accurate lighting for complex microgeometry — cracks, pores, weave patterns. Still doesn't modify actual geometry.</p>
+    <div class="detail">
+      Three.js: <code>material.normalMap = texture</code>, <code>material.normalScale = new Vector2(x, y)</code> — Tangent-space normal maps (the standard purple-ish look). Each pixel directly replaces the interpolated vertex normal. More accurate than bump maps; same performance cost.
+    </div>
+  </div>
+
+  <div class="info-card" data-info="displacement" style="--accent: #c74aff;">
+    <h2>Displacement Map</h2>
+    <p>The only map that <strong>actually moves vertices</strong>. A grayscale heightfield pushes each vertex along its normal, producing real geometric detail — visible in silhouettes, shadows, and self-occlusion. Requires high-poly geometry to look good.</p>
+    <div class="detail">
+      Three.js: <code>material.displacementMap = texture</code>, <code>material.displacementScale = N</code> — Applied in the vertex shader. The mesh needs enough subdivisions (segments) to capture the detail. GPU tessellation (not yet in Three.js) would solve this more elegantly.
+    </div>
+  </div>
+</div>
+
+<div id="hint">drag to orbit · scroll to zoom</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ─── Constants ───────────────────────────────────────────────────────
+const SPHERE_RADIUS = 2;
+const SPHERE_SEGMENTS_LOW = 32;
+const SPHERE_SEGMENTS_HIGH = 256;
+const TEXTURE_SIZE = 512;
+const CAMERA_DISTANCE = 6;
+const CAMERA_FOV = 45;
+const AMBIENT_INTENSITY = 0.3;
+const DIR_LIGHT_INTENSITY = 1.2;
+const BACK_LIGHT_INTENSITY = 0.4;
+const BUMP_SCALE = 0.35;
+const NORMAL_STRENGTH = 1.5;
+const DISPLACEMENT_SCALE = 0.5;
+const DISPLACEMENT_BIAS = -0.25;
+const AUTO_ROTATE_SPEED = 0.4;
+const TRANSITION_DURATION_MS = 600;
+const BRICK_ROWS = 8;
+const BRICK_COLS = 6;
+const MORTAR_THICKNESS = 0.06;
+
+// ─── Renderer ────────────────────────────────────────────────────────
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+// ─── Camera ──────────────────────────────────────────────────────────
+const camera = new THREE.PerspectiveCamera(
+  CAMERA_FOV,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  100
+);
+camera.position.set(0, 1, CAMERA_DISTANCE);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.autoRotate = true;
+controls.autoRotateSpeed = AUTO_ROTATE_SPEED;
+controls.minDistance = 3;
+controls.maxDistance = 15;
+
+// ─── Lighting ────────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x303040, AMBIENT_INTENSITY));
+
+const dirLight = new THREE.DirectionalLight(0xffeedd, DIR_LIGHT_INTENSITY);
+dirLight.position.set(4, 5, 3);
+scene.add(dirLight);
+
+const backLight = new THREE.DirectionalLight(0x4466aa, BACK_LIGHT_INTENSITY);
+backLight.position.set(-3, 2, -4);
+scene.add(backLight);
+
+// ─── Procedural Texture Generation ──────────────────────────────────
+function createBrickPattern(mode) {
+  const canvas = document.createElement('canvas');
+  canvas.width = TEXTURE_SIZE;
+  canvas.height = TEXTURE_SIZE;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+
+  const brickH = h / BRICK_ROWS;
+  const mortarPx = MORTAR_THICKNESS * brickH;
+
+  if (mode === 'color') {
+    // Diffuse: warm brick colors with variation
+    ctx.fillStyle = '#3a3530';
+    ctx.fillRect(0, 0, w, h);
+
+    for (let row = 0; row < BRICK_ROWS; row++) {
+      const offset = (row % 2 === 0) ? 0 : w / (BRICK_COLS * 2);
+      const brickW = w / BRICK_COLS;
+      for (let col = -1; col <= BRICK_COLS; col++) {
+        const x = col * brickW + offset;
+        const y = row * brickH;
+
+        // Vary brick color
+        const baseR = 140 + Math.random() * 50;
+        const baseG = 70 + Math.random() * 30;
+        const baseB = 50 + Math.random() * 20;
+        ctx.fillStyle = `rgb(${baseR},${baseG},${baseB})`;
+        ctx.fillRect(
+          x + mortarPx,
+          y + mortarPx,
+          brickW - mortarPx * 2,
+          brickH - mortarPx * 2
+        );
+
+        // Subtle noise on each brick
+        for (let i = 0; i < 60; i++) {
+          const nx = x + mortarPx + Math.random() * (brickW - mortarPx * 2);
+          const ny = y + mortarPx + Math.random() * (brickH - mortarPx * 2);
+          const shade = Math.random() > 0.5 ? 255 : 0;
+          ctx.fillStyle = `rgba(${shade},${shade},${shade},0.04)`;
+          ctx.fillRect(nx, ny, 2, 2);
+        }
+      }
+    }
+  } else if (mode === 'height') {
+    // Heightfield: white = raised (bricks), black = recessed (mortar)
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+
+    for (let row = 0; row < BRICK_ROWS; row++) {
+      const offset = (row % 2 === 0) ? 0 : w / (BRICK_COLS * 2);
+      const brickW = w / BRICK_COLS;
+      for (let col = -1; col <= BRICK_COLS; col++) {
+        const x = col * brickW + offset;
+        const y = row * brickH;
+        const brightness = 180 + Math.floor(Math.random() * 40);
+        ctx.fillStyle = `rgb(${brightness},${brightness},${brightness})`;
+        ctx.fillRect(
+          x + mortarPx * 1.5,
+          y + mortarPx * 1.5,
+          brickW - mortarPx * 3,
+          brickH - mortarPx * 3
+        );
+      }
+    }
+  } else if (mode === 'normal') {
+    // Normal map: tangent-space — flat = (128,128,255), edges have directional normals
+    const imgData = ctx.createImageData(w, h);
+
+    // First create a heightfield
+    const heightCanvas = document.createElement('canvas');
+    heightCanvas.width = w;
+    heightCanvas.height = h;
+    const hCtx = heightCanvas.getContext('2d');
+
+    hCtx.fillStyle = '#000000';
+    hCtx.fillRect(0, 0, w, h);
+    for (let row = 0; row < BRICK_ROWS; row++) {
+      const offset = (row % 2 === 0) ? 0 : w / (BRICK_COLS * 2);
+      const brickW = w / BRICK_COLS;
+      for (let col = -1; col <= BRICK_COLS; col++) {
+        const x = col * brickW + offset;
+        const y = row * brickH;
+        hCtx.fillStyle = '#ffffff';
+        hCtx.fillRect(
+          x + mortarPx * 1.5,
+          y + mortarPx * 1.5,
+          brickW - mortarPx * 3,
+          brickH - mortarPx * 3
+        );
+      }
+    }
+
+    const heightData = hCtx.getImageData(0, 0, w, h).data;
+
+    // Sobel-like normal generation from heightfield
+    const NORMAL_INTENSITY = 3.0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+
+        const getH = (px, py) => {
+          const cx = ((px % w) + w) % w;
+          const cy = ((py % h) + h) % h;
+          return heightData[(cy * w + cx) * 4] / 255;
+        };
+
+        const left  = getH(x - 1, y);
+        const right = getH(x + 1, y);
+        const up    = getH(x, y - 1);
+        const down  = getH(x, y + 1);
+
+        let nx = (left - right) * NORMAL_INTENSITY;
+        let ny = (up - down) * NORMAL_INTENSITY;
+        let nz = 1.0;
+
+        // Normalize
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        nx /= len;
+        ny /= len;
+        nz /= len;
+
+        // Pack to 0-255 range: (n * 0.5 + 0.5) * 255
+        imgData.data[idx + 0] = Math.floor((nx * 0.5 + 0.5) * 255);
+        imgData.data[idx + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
+        imgData.data[idx + 2] = Math.floor((nz * 0.5 + 0.5) * 255);
+        imgData.data[idx + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+// ─── Generate all textures ──────────────────────────────────────────
+const colorMap  = createBrickPattern('color');
+const heightMap = createBrickPattern('height');
+const normalMap = createBrickPattern('normal');
+
+// ─── Sphere Geometries ──────────────────────────────────────────────
+const geoLowPoly = new THREE.SphereGeometry(
+  SPHERE_RADIUS, SPHERE_SEGMENTS_LOW, SPHERE_SEGMENTS_LOW
+);
+const geoHighPoly = new THREE.SphereGeometry(
+  SPHERE_RADIUS, SPHERE_SEGMENTS_HIGH, SPHERE_SEGMENTS_HIGH
+);
+
+// ─── Materials ───────────────────────────────────────────────────────
+const baseMaterialProps = {
+  roughness: 0.65,
+  metalness: 0.1,
+  color: 0xffffff,
+};
+
+const materials = {
+  texture: new THREE.MeshStandardMaterial({
+    ...baseMaterialProps,
+    map: colorMap,
+  }),
+  bump: new THREE.MeshStandardMaterial({
+    ...baseMaterialProps,
+    map: colorMap,
+    bumpMap: heightMap,
+    bumpScale: BUMP_SCALE,
+  }),
+  normal: new THREE.MeshStandardMaterial({
+    ...baseMaterialProps,
+    map: colorMap,
+    normalMap: normalMap,
+    normalScale: new THREE.Vector2(NORMAL_STRENGTH, NORMAL_STRENGTH),
+  }),
+  displacement: new THREE.MeshStandardMaterial({
+    ...baseMaterialProps,
+    map: colorMap,
+    displacementMap: heightMap,
+    displacementScale: DISPLACEMENT_SCALE,
+    displacementBias: DISPLACEMENT_BIAS,
+    normalMap: normalMap,
+    normalScale: new THREE.Vector2(NORMAL_STRENGTH * 0.5, NORMAL_STRENGTH * 0.5),
+  }),
+};
+
+// ─── Mesh ────────────────────────────────────────────────────────────
+let sphere = new THREE.Mesh(geoLowPoly, materials.texture);
+scene.add(sphere);
+
+// ─── State ───────────────────────────────────────────────────────────
+let activeMap = 'texture';
+
+function setActiveMap(mapName) {
+  if (mapName === activeMap) return;
+  activeMap = mapName;
+
+  // Swap geometry: displacement needs high-poly
+  const needsHighPoly = mapName === 'displacement';
+  const targetGeo = needsHighPoly ? geoHighPoly : geoLowPoly;
+
+  if (sphere.geometry !== targetGeo) {
+    sphere.geometry = targetGeo;
+  }
+
+  sphere.material = materials[mapName];
+
+  // Update UI
+  document.querySelectorAll('.map-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.map === mapName);
+  });
+  document.querySelectorAll('.info-card').forEach(card => {
+    card.classList.toggle('visible', card.dataset.info === mapName);
+  });
+}
+
+// ─── UI Event Binding ────────────────────────────────────────────────
+document.querySelectorAll('.map-btn').forEach(btn => {
+  btn.addEventListener('click', () => setActiveMap(btn.dataset.map));
+});
+
+// Keyboard shortcuts: 1-4
+document.addEventListener('keydown', (e) => {
+  const keyMap = { '1': 'texture', '2': 'bump', '3': 'normal', '4': 'displacement' };
+  if (keyMap[e.key]) setActiveMap(keyMap[e.key]);
+});
+
+// ─── Resize ──────────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ─── Render Loop ─────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+animate();
+</script>
+
+</body>
+</html>
